@@ -25,6 +25,10 @@ Compares:
 
 A `200` from product `/readyz` is **not** a production certificate. Factory bind `AO-2026-08-29-001` still holds that certificate **CLOSED**.
 
+## Scope and data boundary
+
+szl-drift provides origin-drift receipts by comparing the product, proof, and preview origins. Clinical scope and data acceptance are UNKNOWN. The excerpt does not establish that the repository is non-clinical, restricts PHI or patient data, or is synthetic-only.
+
 ## Run
 
 ```bash
@@ -50,6 +54,16 @@ passing verdict does not evaluate doctrine values or certify production readines
 Interactive verify stays on [a-11-oy.com/verify](https://a-11-oy.com/verify).
 
 Estate on Hugging Face: models, datasets and Spaces are published under the [SZLHOLDINGS](https://huggingface.co/SZLHOLDINGS) org.
+
+## What this is NOT
+
+- szl-drift is not a second flagship.
+- A `200` from product `/readyz` is not a production certificate; factory bind `AO-2026-08-29-001` still holds that certificate `CLOSED`.
+- The proof origin's `health.json` is a static GitHub Pages document, not DSSE-LIVE.
+- The preview origin is a Ring 1 kernel catalog, not the product origin.
+- No upstream response can set `certified_production_ready` to true.
+- A passing verdict does not evaluate doctrine values or certify production readiness.
+- The scheduled verdict fails when an origin does not answer HTTP 200 or its response is rejected; a `200` response with malformed JSON, a non-object body, or an oversized body remains an alert.
 
 ## License
 
