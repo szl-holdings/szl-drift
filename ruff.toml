@@ -23,7 +23,13 @@ select = [
 # szl_pypi_release_gate.py is the org-health canonical release gate, synced
 # byte-identical; it is not locally reformattable, so E501 and I001 are waived for it only.
 ".github/scripts/szl_pypi_release_gate.py" = ["E501", "I001"]
+# The canonical repo-hygiene gate and Python-version contract (szl-repo-template), vendored
+# byte-identical by "ci(hygiene): wire the canonical repo-hygiene gate"; same treatment as above.
+"scripts/repo_hygiene_check.py" = ["B904", "E501", "E702", "E741", "SIM105"]
+"scripts/test_repo_hygiene_check.py" = ["E501", "E702", "SIM105"]
+"scripts/python_version_contract.py" = ["I001"]
+"scripts/test_python_version_contract.py" = ["I001"]
 
 [format]
 # The canonical release gate is byte-frozen; the formatter must not touch it.
-exclude = [".github/scripts/szl_pypi_release_gate.py"]
+exclude = [".github/scripts/szl_pypi_release_gate.py", "scripts/repo_hygiene_check.py", "scripts/test_repo_hygiene_check.py", "scripts/python_version_contract.py", "scripts/test_python_version_contract.py"]
