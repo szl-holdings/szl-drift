@@ -850,9 +850,13 @@ def guard_lockfile(root):
         try:
             import tomllib  # Python 3.11+
         except ImportError:
-            raise CheckerError(
-                "tomllib unavailable: Python 3.11+ is needed to evaluate TOML manifests"
-            ) from None
+            try:
+                # Python 3.10: tomli is the same parser (tomllib was vendored from it).
+                import tomli as tomllib
+            except ImportError:
+                raise CheckerError(
+                    "tomllib unavailable: Python 3.11+ or tomli is needed to evaluate TOML manifests"
+                ) from None
     results = []
     for p in manifests:
         base = os.path.basename(p)
