@@ -4,13 +4,14 @@
 Run from outside the checkout with Python -I, after installing the wheel.
 Use only with packages that explicitly promise a top-level __version__.
 """
+
 import argparse
 import importlib
 import importlib.metadata as metadata
 import importlib.util
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def verify(dist_name: str, import_name: str) -> tuple[bool, str]:

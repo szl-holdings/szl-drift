@@ -38,6 +38,8 @@ Scope and limits (by design):
 
 Standard library only. Requires Python 3.11+ (tomllib); without it a TOML manifest is exit 2.
 """
+
+import contextlib
 import json
 import os
 import re
@@ -51,18 +53,40 @@ PLACEHOLDER_TOKEN = "[[" + "FILL"
 
 # Copied verbatim from gh_audit.py (SZL estate audit), so a boundary that passes here also
 # counts as a README disclaimer there.
-# Class-matched non-clinical statement (gh_audit.py v3, 2026-10-21). "metaphor" explains anatomical names and is
+# Class-matched non-clinical statement (gh_audit.py v3, 2026-10-21). "metaphor" explains
+# anatomical names and is
 # deliberately absent: it never states a data boundary.
-DISCLAIM = re.compile(r"non[- ]?clinical|not (a |for )?(clinical|medical)|no (phi|patient)|synthetic[- ]only|not a medical", re.I)
-LIMIT_HEADING = re.compile(r"limitation|known issue|caveat|non-goal|threats to validity|what (this|it) (is|does) not", re.I)
+DISCLAIM = re.compile(
+    r"non[- ]?clinical|not (a |for )?(clinical|medical)|no (phi|patient)|synthetic[- ]only|not a medical",
+    re.I,
+)
+LIMIT_HEADING = re.compile(
+    r"limitation|known issue|caveat|non-goal|threats to validity|what (this|it) (is|does) not", re.I
+)
 BOUNDARY_HEADING = re.compile(r"\bdata boundary\b", re.I)
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__"}
 README_PREFERENCE = ("README.md", "README.markdown", "README.rst", "README.txt", "README")
 REQUIREMENTS_NAME = re.compile(r"requirements[\w.-]*\.txt", re.I)
-PY_LOCKS = {"uv.lock", "poetry.lock", "pdm.lock", "Pipfile.lock", "pylock.toml", "requirements.lock", "conda-lock.yml", "conda-lock.yaml"}
+PY_LOCKS = {
+    "uv.lock",
+    "poetry.lock",
+    "pdm.lock",
+    "Pipfile.lock",
+    "pylock.toml",
+    "requirements.lock",
+    "conda-lock.yml",
+    "conda-lock.yaml",
+}
 PY_LOCK_PATTERN = re.compile(r"pylock\.[\w.-]+\.toml")
-JS_LOCKS = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"}
+JS_LOCKS = {
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lockb",
+    "bun.lock",
+}
 EXACT_PEP440 = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?\s*===?\s*[^\s,;*<>=!~]+$")
 EXACT_SEMVER = re.compile(r"^=?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -78,6 +102,7 @@ def read_text(path):
 
 
 # ---------------------------------------------------------------- root files
+
 
 def root_files(root):
     return sorted(n for n in os.listdir(root) if os.path.isfile(os.path.join(root, n)))
@@ -120,7 +145,12 @@ def strip_fences(lines):
                 continue
             out.append(line)
         else:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip()[len(m.group(1)):].strip():
+            if (
+                m
+                and m.group(1)[0] == fence[0]
+                and len(m.group(1)) >= len(fence)
+                and not line.strip()[len(m.group(1)) :].strip()
+            ):
                 fence = None
             out.append("")
     return out
@@ -135,7 +165,12 @@ def headings(text, rst=False):
         for i in range(1, len(lines)):
             title, under = lines[i - 1].rstrip(), lines[i].rstrip()
             m = RST_UNDERLINE.match(under)
-            if m and title.strip() and not RST_UNDERLINE.match(title) and len(under.strip()) >= len(title.strip()):
+            if (
+                m
+                and title.strip()
+                and not RST_UNDERLINE.match(title)
+                and len(under.strip()) >= len(title.strip())
+            ):
                 style = m.group(1)
                 if style not in styles:
                     styles.append(style)
@@ -147,27 +182,43 @@ def headings(text, rst=False):
             title = re.sub(r"[ \t]+#+[ \t]*$", "", m.group(2) or "").strip()
             found.append((i, len(m.group(1)), title))
             continue
-        if i > 0 and SETEXT.match(line) and lines[i - 1].strip() and not ATX.match(lines[i - 1]) and not SETEXT.match(lines[i - 1]):
+        if (
+            i > 0
+            and SETEXT.match(line)
+            and lines[i - 1].strip()
+            and not ATX.match(lines[i - 1])
+            and not SETEXT.match(lines[i - 1])
+        ):
             found.append((i - 1, 1 if line.strip()[0] == "=" else 2, lines[i - 1].strip()))
     return found
 
 
 def section_bodies(text, rst, pattern):
-    """(title, body) for every section whose heading matches pattern; a body runs to the next heading of the same or higher level."""
+    """(title, body) for every section whose heading matches pattern.
+
+    A body runs to the next heading of the same or higher level.
+    """
     lines = strip_fences(text.splitlines())
     hs = headings(text, rst)
     bodies = []
     for k, (idx, level, title) in enumerate(hs):
         if not pattern.search(title):
             continue
-        underlined = rst or (not ATX.match(lines[idx]) and idx + 1 < len(lines) and SETEXT.match(lines[idx + 1]))
+        underlined = rst or (
+            not ATX.match(lines[idx]) and idx + 1 < len(lines) and SETEXT.match(lines[idx + 1])
+        )
         start = idx + (2 if underlined else 1)
         end = len(lines)
-        for idx2, level2, _ in hs[k + 1:]:
+        for idx2, level2, _ in hs[k + 1 :]:
             if level2 <= level:
                 end = idx2
                 break
-        bodies.append((title, "\n".join(l for l in lines[start:end] if not (rst and RST_UNDERLINE.match(l)))))
+        bodies.append(
+            (
+                title,
+                "\n".join(line_ for line_ in lines[start:end] if not (rst and RST_UNDERLINE.match(line_))),
+            )
+        )
     return bodies
 
 
@@ -190,6 +241,7 @@ def load_readme(root):
 
 # ---------------------------------------------------------------- minimal YAML for CITATION.cff
 
+
 class CffParseError(Exception):
     pass
 
@@ -202,9 +254,13 @@ def _strip_comment(s):
         if q:
             out.append(c)
             if q == "'" and c == "'" and i + 1 < len(s) and s[i + 1] == "'":
-                out.append("'"); i += 2; continue
+                out.append("'")
+                i += 2
+                continue
             if q == '"' and c == "\\" and i + 1 < len(s):
-                out.append(s[i + 1]); i += 2; continue
+                out.append(s[i + 1])
+                i += 2
+                continue
             if c == q:
                 q = None
         else:
@@ -238,7 +294,7 @@ def _scalar(tok):
         try:
             return json.loads(tok)
         except ValueError:
-            raise CffParseError("bad double-quoted scalar")
+            raise CffParseError("bad double-quoted scalar") from None
     if tok[0] == "[":
         if tok[-1] != "]":
             raise CffParseError("multi-line or unterminated flow sequence")
@@ -252,9 +308,11 @@ def _scalar(tok):
                 if c == q:
                     q = None
             elif c in "'\"":
-                q = c; cur += c
+                q = c
+                cur += c
             elif c == ",":
-                parts.append(cur); cur = ""
+                parts.append(cur)
+                cur = ""
             elif c in "[]{}":
                 raise CffParseError("nested flow collections are not supported")
             else:
@@ -268,7 +326,9 @@ def _scalar(tok):
     return tok
 
 
-_KEY = re.compile(r"^((?:\"(?:[^\"\\]|\\.)*\")|(?:'(?:[^']|'')*')|(?:[^\s'\"#:\-\[{][^:#]*?|-[^\s:#][^:#]*?))\s*:(?:\s+(.*))?$")
+_KEY = re.compile(
+    r"^((?:\"(?:[^\"\\]|\\.)*\")|(?:'(?:[^']|'')*')|(?:[^\s'\"#:\-\[{][^:#]*?|-[^\s:#][^:#]*?))\s*:(?:\s+(.*))?$"
+)
 
 
 def parse_cff(text):
@@ -282,23 +342,23 @@ def parse_cff(text):
         if line.strip() and "\t" in line[: len(line) - len(line.lstrip(" \t"))]:
             raise CffParseError(f"tab in indentation at line {n}")
         lines.append(line)
-    content = [i for i, l in enumerate(lines) if l.strip() and not l.lstrip().startswith("#")]
+    content = [i for i, line_ in enumerate(lines) if line_.strip() and not line_.lstrip().startswith("#")]
     if content and lines[content[0]].strip() == "---":
         lines[content[0]] = ""
     if content and lines[content[-1]].strip() == "...":
         lines[content[-1]] = ""
-    if any(l.strip() in ("---", "...") for l in lines):
+    if any(line_.strip() in ("---", "...") for line_ in lines):
         raise CffParseError("multiple YAML documents are not supported")
     pos = [0]
 
-    def indent_of(l):
-        return len(l) - len(l.lstrip(" "))
+    def indent_of(line_):
+        return len(line_) - len(line_.lstrip(" "))
 
     def next_content():
         while pos[0] < len(lines):
-            l = lines[pos[0]]
-            if l.strip() and not l.lstrip().startswith("#"):
-                return l
+            line_ = lines[pos[0]]
+            if line_.strip() and not line_.lstrip().startswith("#"):
+                return line_
             pos[0] += 1
         return None
 
@@ -309,17 +369,20 @@ def parse_cff(text):
         style, chomp = m.group(1), (m.group(2) or m.group(4))
         collected, ind = [], None
         while pos[0] < len(lines):
-            l = lines[pos[0]]
-            if l.strip() == "":
-                collected.append(""); pos[0] += 1; continue
-            li = indent_of(l)
+            line_ = lines[pos[0]]
+            if line_.strip() == "":
+                collected.append("")
+                pos[0] += 1
+                continue
+            li = indent_of(line_)
             if li <= parent_indent:
                 break
             if ind is None:
                 ind = li
             if li < ind:
                 raise CffParseError("bad block scalar indentation")
-            collected.append(l[ind:]); pos[0] += 1
+            collected.append(line_[ind:])
+            pos[0] += 1
         while collected and collected[-1] == "" and chomp != "+":
             collected.pop()
         if style == "|":
@@ -328,7 +391,8 @@ def parse_cff(text):
             paras, cur = [], []
             for c in collected:
                 if c == "":
-                    paras.append(" ".join(cur)); cur = []
+                    paras.append(" ".join(cur))
+                    cur = []
                 else:
                     cur.append(c.strip())
             paras.append(" ".join(cur))
@@ -355,7 +419,8 @@ def parse_cff(text):
                 body = _strip_comment(nxt.strip())
                 if body.startswith("- ") or body == "-" or _KEY.match(body):
                     raise CffParseError(f"bad indentation at line {pos[0] + 1}")
-                parts.append(body); pos[0] += 1
+                parts.append(body)
+                pos[0] += 1
             return _scalar(" ".join(parts))
         nxt = next_content()
         if nxt is None or indent_of(nxt) < own_indent:
@@ -375,12 +440,12 @@ def parse_cff(text):
         if first.lstrip().startswith("- ") or first.strip() == "-":
             seq = []
             while True:
-                l = next_content()
-                if l is None or indent_of(l) < ind:
+                line_ = next_content()
+                if line_ is None or indent_of(line_) < ind:
                     break
-                if indent_of(l) > ind:
+                if indent_of(line_) > ind:
                     raise CffParseError(f"inconsistent indentation in sequence at line {pos[0] + 1}")
-                body = l.lstrip()
+                body = line_.lstrip()
                 if not (body.startswith("- ") or body == "-"):
                     break
                 pos[0] += 1
@@ -395,17 +460,17 @@ def parse_cff(text):
             return seq
         mapping = {}
         while True:
-            l = next_content()
-            if l is None or indent_of(l) < ind:
+            line_ = next_content()
+            if line_ is None or indent_of(line_) < ind:
                 break
-            if indent_of(l) > ind:
+            if indent_of(line_) > ind:
                 raise CffParseError(f"inconsistent indentation in mapping at line {pos[0] + 1}")
-            body = _strip_comment(l.strip())
+            body = _strip_comment(line_.strip())
             if body.startswith("- ") or body == "-":
                 break
             m = _KEY.match(body)
             if not m:
-                raise CffParseError(f"cannot parse line {pos[0] + 1}: {l.strip()[:40]!r}")
+                raise CffParseError(f"cannot parse line {pos[0] + 1}: {line_.strip()[:40]!r}")
             key = _scalar(m.group(1))
             if not isinstance(key, str):
                 raise CffParseError("non-scalar key")
@@ -426,11 +491,14 @@ def parse_cff(text):
 
 # ---------------------------------------------------------------- guards
 
+
 def guard_citation(root):
     path = os.path.join(root, "CITATION.cff")
     if "CITATION.cff" not in root_files(root):  # listing, not isfile: the name is case-sensitive on every OS
         others = [n for n in root_files(root) if n.lower() == "citation.cff"]
-        return FAIL, "CITATION.cff missing at the root" + (f" (found {others[0]!r}; the name is case-sensitive)" if others else "")
+        return FAIL, "CITATION.cff missing at the root" + (
+            f" (found {others[0]!r}; the name is case-sensitive)" if others else ""
+        )
     try:
         doc = parse_cff(read_text(path))
     except CffParseError as e:
@@ -448,7 +516,10 @@ def guard_citation(root):
         problems.append("authors missing or empty")
     else:
         for i, a in enumerate(authors):
-            if not isinstance(a, dict) or not any(isinstance(a.get(k), str) and a.get(k).strip() for k in ("family-names", "given-names", "name", "alias")):
+            if not isinstance(a, dict) or not any(
+                isinstance(a.get(k), str) and a.get(k).strip()
+                for k in ("family-names", "given-names", "name", "alias")
+            ):
                 problems.append(f"author {i + 1} has no name")
     if problems:
         return FAIL, "CITATION.cff: " + "; ".join(problems)
@@ -469,8 +540,12 @@ def guard_placeholders(root):
             if PLACEHOLDER_TOKEN in line:
                 hits.append(f"{n}:{i}")
     if hits:
-        return FAIL, f"{len(hits)} template placeholder(s) left: " + ", ".join(hits[:12]) + (" ..." if len(hits) > 12 else "")
-    return PASS, "no template placeholders in " + (", ".join(files) if files else "(no README, CITATION.cff or LICENSE to scan)")
+        return FAIL, f"{len(hits)} template placeholder(s) left: " + ", ".join(hits[:12]) + (
+            " ..." if len(hits) > 12 else ""
+        )
+    return PASS, "no template placeholders in " + (
+        ", ".join(files) if files else "(no README, CITATION.cff or LICENSE to scan)"
+    )
 
 
 def guard_limitations(root):
@@ -514,7 +589,9 @@ def _lock_in(root, directory, names, pattern=None, same_dir_only=False):
         except OSError:
             entries = []
         for e in entries:
-            if (e in names or (pattern is not None and pattern.fullmatch(e))) and os.path.isfile(os.path.join(d, e)):
+            if (e in names or (pattern is not None and pattern.fullmatch(e))) and os.path.isfile(
+                os.path.join(d, e)
+            ):
                 return os.path.relpath(os.path.join(d, e), os.path.abspath(root)).replace(os.sep, "/")
         if same_dir_only or os.path.normcase(d) == top or not os.path.normcase(d).startswith(top):
             return None
@@ -542,7 +619,9 @@ def _req_entries(path, seen=None):
         if line.startswith(("-r", "--requirement")):
             target = re.sub(r"^(-r|--requirement)(=|\s+)?", "", line).strip()
             p2, u2, pr2 = _req_entries(os.path.join(os.path.dirname(path), target), seen)
-            pinned |= p2; unpinned += u2; problems += pr2
+            pinned |= p2
+            unpinned += u2
+            problems += pr2
             continue
         if line.startswith(("-e", "--editable")):
             target = re.sub(r"^(-e|--editable)(=|\s+)?", "", line).strip()
@@ -591,10 +670,13 @@ def _check_pyproject(root, path, tomllib):
     deps, exact = [], []
     dynamic = set(proj.get("dynamic") or [])
     groups = [proj.get("dependencies") or []] + list((proj.get("optional-dependencies") or {}).values())
-    groups += [[s for s in (g or []) if isinstance(s, str)] for g in (data.get("dependency-groups") or {}).values()]
+    groups += [
+        [s for s in (g or []) if isinstance(s, str)] for g in (data.get("dependency-groups") or {}).values()
+    ]
     for group in groups:
         for s in group or []:
-            deps.append(_pep508_name(s)); exact.append(_pep508_exact(s))
+            deps.append(_pep508_name(s))
+            exact.append(_pep508_exact(s))
     poetry = (data.get("tool") or {}).get("poetry") or {}
     tables = [poetry.get("dependencies") or {}, poetry.get("dev-dependencies") or {}]
     tables += [(g or {}).get("dependencies") or {} for g in (poetry.get("group") or {}).values()]
@@ -606,7 +688,13 @@ def _check_pyproject(root, path, tomllib):
             if isinstance(spec, str):
                 exact.append(bool(re.fullmatch(r"=?=?\d+(\.\d+)*([a-z]+\d*)?", spec.strip())))
             elif isinstance(spec, dict):
-                exact.append(bool("path" in spec or HEX40.fullmatch(str(spec.get("rev", ""))) or re.fullmatch(r"=?=?\d+(\.\d+)*", str(spec.get("version", "")).strip())))
+                exact.append(
+                    bool(
+                        "path" in spec
+                        or HEX40.fullmatch(str(spec.get("rev", "")))
+                        or re.fullmatch(r"=?=?\d+(\.\d+)*", str(spec.get("version", "")).strip())
+                    )
+                )
             else:
                 exact.append(False)
     unknown = bool({"dependencies", "optional-dependencies"} & dynamic)
@@ -623,8 +711,16 @@ def _check_pyproject(root, path, tomllib):
             pinned, unpinned, problems = _req_entries(os.path.join(directory, n))
             if not unpinned and not problems and pinned and set(deps) <= pinned:
                 return PASS, f"{rel}: every dependency pinned in {n}"
-    what = "dynamic dependencies" if unknown else f"{sum(1 for e in exact if not e)} of {len(deps)} dependencies unpinned"
-    return FAIL, f"{rel}: {what}, no lockfile (uv.lock, poetry.lock, pdm.lock, pylock.toml, ...) and no fully pinned requirements file"
+    what = (
+        "dynamic dependencies"
+        if unknown
+        else f"{sum(1 for e in exact if not e)} of {len(deps)} dependencies unpinned"
+    )
+    return (
+        FAIL,
+        f"{rel}: {what}, no lockfile (uv.lock, poetry.lock, pdm.lock, pylock.toml, ...) "
+        f"and no fully pinned requirements file",
+    )
 
 
 def _check_requirements(root, path):
@@ -633,11 +729,17 @@ def _check_requirements(root, path):
     if problems:
         return FAIL, f"{rel}: " + "; ".join(problems)
     if not unpinned:
-        return PASS, f"{rel}: " + (f"all {len(pinned)} requirements pinned exactly" if pinned else "no requirements declared")
+        return PASS, f"{rel}: " + (
+            f"all {len(pinned)} requirements pinned exactly" if pinned else "no requirements declared"
+        )
     lock = _lock_in(root, os.path.dirname(path), PY_LOCKS, PY_LOCK_PATTERN)
     if lock:
         return PASS, f"{rel}: locked by {lock}"
-    return FAIL, f"{rel}: {len(unpinned)} requirement(s) not pinned with == (first: {unpinned[0][:60]!r}) and no lockfile"
+    return (
+        FAIL,
+        f"{rel}: {len(unpinned)} requirement(s) not pinned with == "
+        f"(first: {unpinned[0][:60]!r}) and no lockfile",
+    )
 
 
 def _check_package_json(root, path):
@@ -662,11 +764,20 @@ def _check_package_json(root, path):
 
     def exact(v):
         v = v.strip()
-        return bool(EXACT_SEMVER.match(v) or v.startswith(("file:", "link:", "workspace:")) or ("#" in v and HEX40.fullmatch(v.rsplit("#", 1)[1])))
+        return bool(
+            EXACT_SEMVER.match(v)
+            or v.startswith(("file:", "link:", "workspace:"))
+            or ("#" in v and HEX40.fullmatch(v.rsplit("#", 1)[1]))
+        )
+
     loose = [v for v in specs if not exact(v)]
     if not loose:
         return PASS, f"{rel}: all {len(specs)} dependencies pinned exactly"
-    return FAIL, f"{rel}: {len(loose)} of {len(specs)} dependencies use ranges and there is no lockfile (package-lock.json, pnpm-lock.yaml, yarn.lock, ...)"
+    return (
+        FAIL,
+        f"{rel}: {len(loose)} of {len(specs)} dependencies use ranges and there is no lockfile "
+        f"(package-lock.json, pnpm-lock.yaml, yarn.lock, ...)",
+    )
 
 
 def _check_cargo(root, path, tomllib):
@@ -692,8 +803,13 @@ def _check_cargo(root, path, tomllib):
             return v.strip().startswith("=") and bool(EXACT_SEMVER.match(v.strip()))
         if isinstance(v, dict):
             ver = str(v.get("version", ""))
-            return "path" in v or bool(HEX40.fullmatch(str(v.get("rev", "")))) or (ver.startswith("=") and bool(EXACT_SEMVER.match(ver)))
+            return (
+                "path" in v
+                or bool(HEX40.fullmatch(str(v.get("rev", ""))))
+                or (ver.startswith("=") and bool(EXACT_SEMVER.match(ver)))
+            )
         return False
+
     if all(exact(v) for v in specs):
         return PASS, f"{rel}: all {len(specs)} dependencies pinned exactly"
     return FAIL, f"{rel}: dependencies without Cargo.lock"
@@ -715,7 +831,9 @@ def find_manifests(root):
     for d, dirs, files in os.walk(root):
         dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
         for f in sorted(files):
-            if f in ("pyproject.toml", "package.json", "Cargo.toml", "go.mod") or REQUIREMENTS_NAME.fullmatch(f):
+            if f in ("pyproject.toml", "package.json", "Cargo.toml", "go.mod") or REQUIREMENTS_NAME.fullmatch(
+                f
+            ):
                 found.append(os.path.join(d, f))
     return found
 
@@ -723,13 +841,18 @@ def find_manifests(root):
 def guard_lockfile(root):
     manifests = find_manifests(root)
     if not manifests:
-        return PASS, "no dependency manifests (pyproject.toml, requirements*.txt, package.json, Cargo.toml, go.mod)"
+        return (
+            PASS,
+            "no dependency manifests (pyproject.toml, requirements*.txt, package.json, Cargo.toml, go.mod)",
+        )
     tomllib = None
     if any(os.path.basename(p) in ("pyproject.toml", "Cargo.toml") for p in manifests):
         try:
             import tomllib  # Python 3.11+
         except ImportError:
-            raise CheckerError("tomllib unavailable: Python 3.11+ is needed to evaluate TOML manifests")
+            raise CheckerError(
+                "tomllib unavailable: Python 3.11+ is needed to evaluate TOML manifests"
+            ) from None
     results = []
     for p in manifests:
         base = os.path.basename(p)
@@ -745,7 +868,9 @@ def guard_lockfile(root):
             results.append(_check_requirements(root, p))
     failed = [d for s, d in results if s != PASS]
     if failed:
-        return FAIL, f"{len(failed)} of {len(results)} manifest(s) unlocked: " + " | ".join(failed[:6]) + (" ..." if len(failed) > 6 else "")
+        return FAIL, f"{len(failed)} of {len(results)} manifest(s) unlocked: " + " | ".join(failed[:6]) + (
+            " ..." if len(failed) > 6 else ""
+        )
     return PASS, f"{len(results)} manifest(s) locked, pinned or dependency-free"
 
 
@@ -809,8 +934,19 @@ def main(argv):
         return 2
     code, results = evaluate(root)
     if "--json" in flags:
-        print(json.dumps({"checker": "repo_hygiene_check", "version": VERSION, "root": os.path.basename(os.path.abspath(root)),
-                          "exit_code": code, "guards": results}, indent=1, sort_keys=True))
+        print(
+            json.dumps(
+                {
+                    "checker": "repo_hygiene_check",
+                    "version": VERSION,
+                    "root": os.path.basename(os.path.abspath(root)),
+                    "exit_code": code,
+                    "guards": results,
+                },
+                indent=1,
+                sort_keys=True,
+            )
+        )
     else:
         for name, r in results.items():
             print(f"{r['status']:5} {name}: {r['detail']}")
@@ -822,10 +958,8 @@ def _entry():
     try:
         code = main(sys.argv[1:])
     except BaseException as e:  # fail closed: any unexpected exception is an internal error
-        try:
+        with contextlib.suppress(BaseException):
             print(f"repo_hygiene_check: internal error: {type(e).__name__}: {e}", file=sys.stderr)
-        except BaseException:
-            pass
         return 2
     return code if code in (0, 1, 2) else 2
 
